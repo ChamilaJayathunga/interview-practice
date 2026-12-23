@@ -968,6 +968,7 @@ let isSpeaking = false;
 let isAnswerSpeaking = false;
 let practiceSpeed = 1;
 let jaVoice = null;
+let practiceAudio = null;
 
 // Pre-load available Japanese voice
 if (window.speechSynthesis) {
@@ -994,14 +995,16 @@ function shuffle(arr) {
   return arr;
 }
 
-function speakText(text, onStart, onEnd, isAnswer) {
-  window.speechSynthesis.cancel();
-  speakWithSS(text, onStart, onEnd);
+function speakText(text, onStart, onEnd, isAnswer, onError) {
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopPracticeAudio();
+  speakWithSS(text, onStart, onEnd, onError);
 }
 
-function speakWithSS(text, onStart, onEnd) {
+function speakWithSS(text, onStart, onEnd, onError) {
   if (!window.speechSynthesis) {
-    pStatus.textContent = '⚠ Speech not available on this browser';
+    if (onError) onError();
+    else pStatus.textContent = '⚠ Speech not available on this browser';
     return;
   }
   try {
@@ -1013,14 +1016,35 @@ function speakWithSS(text, onStart, onEnd) {
 
     let started = false;
     let ended = false;
+    let startTimer;
+    let endTimer;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+      if (onEnd) onEnd();
+    };
     if (onStart) {
       utterance.onstart = () => { started = true; onStart(); };
-      setTimeout(() => { if (!started && window.speechSynthesis.speaking) { started = true; onStart(); } }, 500);
+      startTimer = setTimeout(() => { if (!started && window.speechSynthesis.speaking) { started = true; onStart(); } }, 500);
     }
+    utterance.onend = finish;
+    utterance.onerror = (event) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+      if (event.error === 'canceled' || event.error === 'interrupted') return;
+      if (onError) onError();
+      else {
+        pStatus.textContent = '⚠ Speech failed. Check that Japanese text-to-speech is enabled on your device.';
+        if (onEnd) onEnd();
+      }
+    };
     if (onEnd) {
-      utterance.onend = () => { ended = true; onEnd(); };
-      setTimeout(() => {
-        if (!ended && window.speechSynthesis.speaking === false) { ended = true; onEnd(); }
+      endTimer = setTimeout(() => {
+        if (!window.speechSynthesis.speaking) finish();
       }, Math.max(3000, text.length * 80 / practiceSpeed));
     }
     window.speechSynthesis.speak(utterance);
@@ -1029,15 +1053,12 @@ function speakWithSS(text, onStart, onEnd) {
     }
   } catch (e) {
     pStatus.textContent = '⚠ TTS error: ' + e.message;
-    if (onEnd) onEnd();
+    if (onError) onError();
+    else if (onEnd) onEnd();
   }
 }
 
 function startPractice() {
-  if (!window.speechSynthesis) {
-    pStatus.textContent = '⚠ Speech synthesis not supported on this browser';
-    return;
-  }
   practiceQueue = shuffle([...questions]);
   practiceIndex = 0;
   pSearchInput.value = '';
@@ -1048,6 +1069,8 @@ function startPractice() {
 
 function showPracticeQuestion() {
   if (practiceQueue.length === 0) return;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopPracticeAudio();
   if (practiceIndex >= practiceQueue.length) practiceIndex = 0;
   const q = practiceQueue[practiceIndex];
   pLabel.textContent = 'Q' + q.label;
@@ -1059,10 +1082,43 @@ function showPracticeQuestion() {
   pSpeak.textContent = '🔊 Speak Question';
   pSpeak.classList.remove('listening');
   pSpeakAnswer.textContent = '🔊 Speak Answer';
-  window.speechSynthesis.cancel();
   isSpeaking = false;
   isAnswerSpeaking = false;
-  pAnswerText.dataset.rawAnswer = '';
+}
+
+function stopPracticeAudio() {
+  if (!practiceAudio) return;
+  const audio = practiceAudio;
+  practiceAudio = null;
+  audio.pause();
+  audio.currentTime = 0;
+}
+
+function playPracticeAnswerAudio(file, onStart, onEnd) {
+  stopPracticeAudio();
+  const audio = new Audio(file);
+  practiceAudio = audio;
+  onStart();
+  audio.addEventListener('ended', () => {
+    if (practiceAudio !== audio) return;
+    practiceAudio = null;
+    onEnd();
+  }, { once: true });
+  audio.addEventListener('error', () => {
+    if (practiceAudio !== audio) return;
+    practiceAudio = null;
+    onEnd();
+    pStatus.textContent = '⚠ Could not play the recorded sample answer.';
+  }, { once: true });
+  const playPromise = audio.play();
+  if (playPromise) {
+    playPromise.catch(() => {
+      if (practiceAudio !== audio) return;
+      practiceAudio = null;
+      onEnd();
+      pStatus.textContent = '⚠ Could not play the recorded sample answer.';
+    });
+  }
 }
 
 function renderAnswerSentences(text) {
@@ -1082,7 +1138,8 @@ function renderAnswerSentences(text) {
 
 pSpeak.addEventListener('click', () => {
   if (isSpeaking) {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    stopPracticeAudio();
     pSpeak.textContent = '🔊 Speak Question';
     pSpeak.classList.remove('listening');
     pStatus.textContent = 'Press "Speak Question" to hear the AI ask';
@@ -1090,47 +1147,72 @@ pSpeak.addEventListener('click', () => {
     return;
   }
 
+  const question = practiceQueue[practiceIndex];
+  if (!jaVoice) {
+    pStatus.textContent = '⚠ Japanese text-to-speech is unavailable. Enable a Japanese voice in your device settings to hear questions.';
+    return;
+  }
+  const onStart = () => {
+    isSpeaking = true;
+    pSpeak.textContent = '⏹ Stop';
+    pSpeak.classList.add('listening');
+    pStatus.textContent = 'AI is asking... listen carefully';
+  };
+  const onEnd = () => {
+    isSpeaking = false;
+    pSpeak.textContent = '🔊 Speak Again';
+    pSpeak.classList.remove('listening');
+    pStatus.textContent = 'Now try to answer! Then check the sample answer.';
+  };
   speakText(
     pQuestion.textContent,
-    () => {
-      isSpeaking = true;
-      pSpeak.textContent = '⏹ Stop';
-      pSpeak.classList.add('listening');
-      pStatus.textContent = 'AI is asking... listen carefully';
-    },
+    onStart,
+    onEnd,
+    false,
     () => {
       isSpeaking = false;
-      pSpeak.textContent = '🔊 Speak Again';
+      pSpeak.textContent = '🔊 Speak Question';
       pSpeak.classList.remove('listening');
-      pStatus.textContent = 'Now try to answer! Then check the sample answer.';
+      pStatus.textContent = '⚠ Japanese speech failed. Check the Japanese text-to-speech settings on your device.';
     }
   );
 });
 
 pSpeakAnswer.addEventListener('click', () => {
   if (isAnswerSpeaking) {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    stopPracticeAudio();
     pSpeakAnswer.textContent = '🔊 Speak Answer';
+    pStatus.textContent = 'Compare your answer with the sample';
     isAnswerSpeaking = false;
     return;
   }
 
   const text = pAnswerText.dataset.rawAnswer || pAnswerText.textContent;
   if (!text) return;
+  const answer = practiceQueue[practiceIndex];
+  const onStart = () => {
+    isAnswerSpeaking = true;
+    pSpeakAnswer.textContent = '⏹ Stop';
+    pStatus.textContent = 'AI is reading the sample answer...';
+  };
+  const onEnd = () => {
+    isAnswerSpeaking = false;
+    pSpeakAnswer.textContent = '🔊 Speak Answer';
+    pStatus.textContent = 'Compare your answer with the sample';
+  };
+  if (!jaVoice) {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    playPracticeAnswerAudio(answer.file, onStart, onEnd);
+    return;
+  }
 
   speakText(
     text,
-    () => {
-      isAnswerSpeaking = true;
-      pSpeakAnswer.textContent = '⏹ Stop';
-      pStatus.textContent = 'AI is reading the sample answer...';
-    },
-    () => {
-      isAnswerSpeaking = false;
-      pSpeakAnswer.textContent = '🔊 Speak Answer';
-      pStatus.textContent = 'Compare your answer with the sample';
-    },
-    true
+    onStart,
+    onEnd,
+    true,
+    () => playPracticeAnswerAudio(answer.file, onStart, onEnd)
   );
 });
 
@@ -1145,7 +1227,8 @@ pNext.addEventListener('click', () => {
 });
 
 pClose.addEventListener('click', () => {
-  window.speechSynthesis.cancel();
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopPracticeAudio();
   practiceOverlay.classList.remove('active');
   aiBtn.disabled = false;
 });
