@@ -160,6 +160,12 @@ body.dark .theme-toggle button {
   color: var(--text-secondary);
 }
 
+.speech-status {
+  margin: -8px 0 14px;
+  color: #b3261e;
+  font-size: 0.9em;
+}
+
 .qa-card {
   margin-bottom: 14px;
   overflow: hidden;
@@ -193,6 +199,14 @@ body.dark .theme-toggle button {
 }
 
 .play-btn.playing {
+  background: #e74c3c;
+}
+
+.answer-play-btn {
+  background: #1565c0;
+}
+
+.answer-play-btn.playing {
   background: #e74c3c;
 }
 
@@ -449,6 +463,7 @@ body.dark .theme-toggle button {
   <div class="search-box">
     <input id="searchInput" type="search" placeholder="🔍 Search in Japanese, romaji, or Sinhala..." autocomplete="off">
   </div>
+  <p class="speech-status" id="speechStatus" role="status" aria-live="polite" hidden></p>
 
   <section class="practice-overlay" id="practiceOverlay" aria-label="AI practice">
     <div class="p-search-box">
@@ -534,9 +549,11 @@ const container = document.getElementById('questions');
 const pStatus = document.getElementById('pStatus');
 const pSpeak = document.getElementById('pSpeak');
 const pSpeakAnswer = document.getElementById('pSpeakAnswer');
+const speechStatus = document.getElementById('speechStatus');
 let jaVoice = null;
 let activeUtterance = null;
 let activeButton = null;
+let speechSession = 0;
 let practiceQueue = [];
 let practiceIndex = 0;
 let practiceSpeed = 1;
@@ -557,7 +574,7 @@ if (window.speechSynthesis) {
 function clearSpeechButton() {
   if (activeButton) {
     activeButton.classList.remove('playing');
-    activeButton.textContent = '▶';
+    activeButton.textContent = activeButton.dataset.idleText || '▶';
   }
   activeButton = null;
   activeUtterance = null;
@@ -569,45 +586,105 @@ function clearSpeechButton() {
 }
 
 function cancelSpeech() {
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  speechSession++;
+  if (window.speechSynthesis && (activeUtterance || window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+    window.speechSynthesis.cancel();
+  }
   clearSpeechButton();
 }
 
+function setSpeechStatus(message = '') {
+  speechStatus.textContent = message;
+  speechStatus.hidden = !message;
+}
+
+function splitSpeechText(text, maxLength = 160) {
+  const sentences = text.replace(/★/g, '').split(/(?<=[。！？.!?])\s*|\n+/u).map(sentence => sentence.trim()).filter(Boolean);
+  const chunks = [];
+  sentences.forEach(sentence => {
+    if (sentence.length <= maxLength) {
+      chunks.push(sentence);
+      return;
+    }
+    let remaining = sentence;
+    while (remaining.length > maxLength) {
+      let splitAt = remaining.lastIndexOf(' ', maxLength);
+      if (splitAt < maxLength / 2) splitAt = maxLength;
+      chunks.push(remaining.slice(0, splitAt).trim());
+      remaining = remaining.slice(splitAt).trim();
+    }
+    if (remaining) chunks.push(remaining);
+  });
+  return chunks;
+}
+
 function speakText(text, rate, callbacks = {}) {
-  cancelSpeech();
   if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
-    callbacks.onError?.('Speech synthesis is not available in this browser.');
+    const message = 'Speech playback is unavailable. Try a browser with Japanese text-to-speech enabled.';
+    setSpeechStatus(message);
+    callbacks.onError?.(message);
     return;
   }
   try {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ja-JP';
-    utterance.rate = rate;
-    if (jaVoice) utterance.voice = jaVoice;
-    activeUtterance = utterance;
+    if (activeUtterance || window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+    }
+    clearSpeechButton();
+    loadJapaneseVoice();
+    const chunks = splitSpeechText(text);
+    if (!chunks.length) return;
+    const session = ++speechSession;
+    const utterances = chunks.map(chunk => {
+      const utterance = new SpeechSynthesisUtterance(chunk);
+      utterance.lang = 'ja-JP';
+      utterance.rate = rate;
+      utterance.pitch = 1;
+      if (jaVoice) utterance.voice = jaVoice;
+      return utterance;
+    });
     if (callbacks.button) {
       activeButton = callbacks.button;
       activeButton.textContent = '⏹';
       activeButton.classList.add('playing');
     }
-    utterance.onstart = () => callbacks.onStart?.();
-    utterance.onend = () => {
-      if (activeUtterance !== utterance) return;
-      clearSpeechButton();
-      callbacks.onEnd?.();
-    };
-    utterance.onerror = event => {
-      if (activeUtterance !== utterance) return;
-      clearSpeechButton();
-      if (event.error !== 'canceled' && event.error !== 'interrupted') {
-        callbacks.onError?.('Japanese speech failed. Check text-to-speech settings on your device.');
-      }
-    };
-    window.speechSynthesis.speak(utterance);
+    activeUtterance = utterances[0];
+    utterances.forEach((utterance, index) => {
+      utterance.onstart = () => {
+        if (session !== speechSession) return;
+        activeUtterance = utterance;
+        if (index === 0) {
+          setSpeechStatus();
+          callbacks.onStart?.();
+        }
+      };
+      utterance.onend = () => {
+        if (session !== speechSession) return;
+        if (index === utterances.length - 1) {
+          clearSpeechButton();
+          callbacks.onEnd?.();
+        } else {
+          activeUtterance = utterances[index + 1];
+        }
+      };
+      utterance.onerror = event => {
+        if (session !== speechSession) return;
+        if (event.error === 'canceled' || event.error === 'interrupted') return;
+        speechSession++;
+        window.speechSynthesis.cancel();
+        clearSpeechButton();
+        const message = 'Japanese speech failed. Enable a Japanese voice in your mobile browser or device settings.';
+        setSpeechStatus(message);
+        callbacks.onError?.(message);
+      };
+    });
+    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+    utterances.forEach(utterance => window.speechSynthesis.speak(utterance));
     if (window.speechSynthesis.paused) window.speechSynthesis.resume();
   } catch (error) {
     clearSpeechButton();
-    callbacks.onError?.('Speech error: ' + error.message);
+    const message = 'Speech error: ' + error.message;
+    setSpeechStatus(message);
+    callbacks.onError?.(message);
   }
 }
 
@@ -634,6 +711,7 @@ function renderCard(question) {
   playButton.className = 'play-btn';
   playButton.type = 'button';
   playButton.textContent = '▶';
+  playButton.dataset.idleText = '▶';
   playButton.setAttribute('aria-label', 'Speak question ' + question.label);
   playButton.addEventListener('click', event => {
     event.stopPropagation();
@@ -643,7 +721,25 @@ function renderCard(question) {
     }
     speakText(question.question, Number(card.dataset.rate), {
       button: playButton,
-      onError: message => { pStatus.textContent = message; }
+      onError: setSpeechStatus
+    });
+  });
+
+  const answerPlayButton = document.createElement('button');
+  answerPlayButton.className = 'play-btn answer-play-btn';
+  answerPlayButton.type = 'button';
+  answerPlayButton.textContent = '🔊';
+  answerPlayButton.dataset.idleText = '🔊';
+  answerPlayButton.setAttribute('aria-label', 'Speak answer ' + question.label);
+  answerPlayButton.addEventListener('click', event => {
+    event.stopPropagation();
+    if (activeButton === answerPlayButton && activeUtterance) {
+      cancelSpeech();
+      return;
+    }
+    speakText(question.answer, Number(card.dataset.rate), {
+      button: answerPlayButton,
+      onError: setSpeechStatus
     });
   });
 
@@ -688,7 +784,7 @@ function renderCard(question) {
     speedGroup.appendChild(speedButton);
   });
 
-  header.append(playButton, copyButton, label, questionText, speedGroup);
+  header.append(playButton, answerPlayButton, copyButton, label, questionText, speedGroup);
 
   const body = document.createElement('div');
   body.className = 'card-body';
