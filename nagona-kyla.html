@@ -572,6 +572,7 @@ let jaVoice = null;
 let activeUtterance = null;
 let activeButton = null;
 let speechSession = 0;
+let speechStartTimer = null;
 let practiceQueue = [];
 let practiceIndex = 0;
 let practiceSpeed = 1;
@@ -605,10 +606,13 @@ function clearSpeechButton() {
 
 function cancelSpeech() {
   speechSession++;
+  window.clearTimeout(speechStartTimer);
+  speechStartTimer = null;
   if (window.speechSynthesis && (activeUtterance || window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
     window.speechSynthesis.cancel();
   }
   clearSpeechButton();
+  setSpeechStatus();
 }
 
 function setSpeechStatus(message = '') {
@@ -645,9 +649,13 @@ function speakText(text, rate, callbacks = {}) {
   }
   try {
     if (activeUtterance || window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      speechSession++;
       window.speechSynthesis.cancel();
     }
+    window.clearTimeout(speechStartTimer);
+    speechStartTimer = null;
     clearSpeechButton();
+    setSpeechStatus();
     loadJapaneseVoice();
     const chunks = splitSpeechText(text);
     if (!chunks.length) return;
@@ -666,39 +674,84 @@ function speakText(text, rate, callbacks = {}) {
       activeButton.classList.add('playing');
     }
     activeUtterance = utterances[0];
-    utterances.forEach((utterance, index) => {
+    let hasStarted = false;
+    const failSpeech = message => {
+      if (session !== speechSession) return;
+      speechSession++;
+      window.clearTimeout(speechStartTimer);
+      speechStartTimer = null;
+      window.speechSynthesis.cancel();
+      clearSpeechButton();
+      setSpeechStatus(message);
+      callbacks.onError?.(message);
+    };
+    const speakChunk = index => {
+      if (session !== speechSession) return;
+      const utterance = utterances[index];
+      activeUtterance = utterance;
       utterance.onstart = () => {
         if (session !== speechSession) return;
-        activeUtterance = utterance;
         if (index === 0) {
+          hasStarted = true;
+          window.clearTimeout(speechStartTimer);
+          speechStartTimer = null;
           setSpeechStatus();
           callbacks.onStart?.();
         }
       };
       utterance.onend = () => {
         if (session !== speechSession) return;
+        if (index === 0 && !hasStarted) {
+          hasStarted = true;
+          window.clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          setSpeechStatus();
+          callbacks.onStart?.();
+        }
         if (index === utterances.length - 1) {
           clearSpeechButton();
           callbacks.onEnd?.();
         } else {
-          activeUtterance = utterances[index + 1];
+          speakChunk(index + 1);
         }
       };
       utterance.onerror = event => {
         if (session !== speechSession) return;
-        if (event.error === 'canceled' || event.error === 'interrupted') return;
-        speechSession++;
-        window.speechSynthesis.cancel();
-        clearSpeechButton();
-        const message = 'Japanese speech failed. Enable a Japanese voice in your mobile browser or device settings.';
-        setSpeechStatus(message);
-        callbacks.onError?.(message);
+        if (event.error === 'canceled' || event.error === 'interrupted') {
+          speechSession++;
+          window.clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          clearSpeechButton();
+          const message = 'Japanese speech was interrupted. Tap play to try again.';
+          setSpeechStatus(message);
+          callbacks.onError?.(message);
+          return;
+        }
+        failSpeech('Japanese speech failed. Enable a Japanese voice in your mobile browser or device settings.');
       };
-    });
-    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-    utterances.forEach(utterance => window.speechSynthesis.speak(utterance));
-    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      try {
+        window.speechSynthesis.speak(utterance);
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      } catch (error) {
+        failSpeech('Speech error: ' + error.message);
+      }
+    };
+    speechStartTimer = window.setTimeout(() => {
+      if (!hasStarted && session === speechSession) {
+        if (window.speechSynthesis.speaking) {
+          hasStarted = true;
+          speechStartTimer = null;
+          setSpeechStatus();
+          callbacks.onStart?.();
+        } else {
+          failSpeech('Speech did not start. Make sure Japanese text-to-speech is installed and enabled on your device, then tap play again.');
+        }
+      }
+    }, 12000);
+    speakChunk(0);
   } catch (error) {
+    window.clearTimeout(speechStartTimer);
+    speechStartTimer = null;
     clearSpeechButton();
     const message = 'Speech error: ' + error.message;
     setSpeechStatus(message);
