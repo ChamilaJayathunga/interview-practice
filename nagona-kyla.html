@@ -290,6 +290,16 @@ body.dark .theme-toggle button {
   white-space: pre-line;
 }
 
+.answer-ja-sentence {
+  margin-bottom: 8px;
+}
+
+.answer-romaji {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
 .translation {
   margin-top: 8px;
   color: var(--text-secondary);
@@ -497,6 +507,14 @@ const questions = [
     label: "0",
     question: "じこしょうかいを おねがいします。",
     answer: "はじめまして。\nほんじつは めんせつの ために おじかんを いただき、ありがとうございます。\nでは、じこしょうかい させていただきます。\nわたしの なまえは チャミラ ジャヤトゥンガ と もうします。\n\n★ いまは じぶんの みせで スマートフォンや パソコンを しゅうりして います。それから、リモートで アイティーの しごとも して います。\n\n★ まえに、クイーンズ ホテルと スイス ホテルで にかげつずつ はたらきました。フロント、レジ、バーの しごとを しました。\n\nわたしの ちょうしょは せきにんかんが ある ところです。まかせた しごとを さいごまで やりとげます。あと、あたらしい ことを はやく まなべます。\n\n★ アイティーの ちしきを いかして、ホテルの データかんりや せんでんも てつだいたいです。\n\nにほんの たかい レベルの サービスを まなびながら、おきゃくさまに あんしんして いただけるよう、いっしょうけんめい はたらきたいです。\n\n★ ホテル いいだやは まつもとえきから あるいて いっぷんで、めいじ さんじゅうななねんから つづく れきしの ある ホテルです。ここで おきゃくさまを たいせつに する サービスを まなびたいです。\n\nしょうらいの ゆめは、にほんで ながく はたらいて、スキルの たかい しゅくはく スタッフに なることです。\n\n★ ホテル いいだやで ながく はたらきたいです。\n\nわたしの じこしょうかいは いじょうです。\nいっしょうけんめい がんばりますので、どうぞ よろしく おねがいいたします。",
+    romaji: [
+      "Ima wa jibun no mise de sumātofon ya pasokon o shūri shite imasu. Sorekara, rimōto de aitī no shigoto mo shite imasu.",
+      "Mae ni, Kuīnzu Hoteru to Suisu Hoteru de nikagetsu zutsu hatarakimashita. Furonto, reji, bā no shigoto o shimashita.",
+      "Aitī no chishiki o ikashite, hoteru no dēta kanri ya senden mo tetsudaitai desu.",
+      "Hoteru Iidaya wa Matsumoto-eki kara aruite ippun de, Meiji sanjūnana-nen kara tsuzuku rekishi no aru hoteru desu. Koko de okyakusama o taisetsu ni suru sābisu o manabitai desu.",
+      "Hoteru Iidaya de nagaku hatarakitai desu."
+    ],
+    answerSuffix: "\nありがとうございます。",
     translation: "ආයුබෝවන්. සම්මුඛ පරීක්ෂණයට කාලය ලබාදුන්නාට ස්තුතියි. මම මගේ දුරකථන/පරිගණක අලුත්වැඩියා වෙළඳසැල පවත්වාගෙන යන අතර දුරස්ථ IT වැඩත් කරනවා. පෙර Queens සහ Suisse හෝටල්වල මාස දෙක බැගින් front desk, cashier සහ bar වැඩ කළා. මගේ ශක්තිය වගකීමෙන් වැඩ අවසන් කිරීම සහ ඉක්මනින් ඉගෙනගැනීමයි. IT දැනුමෙන් හෝටලයේ දත්ත කළමනාකරණයට සහ ප්‍රචාරණයටත් උදව් කරමින්, Hotel Iidaya-වල දිගු කාලයක් වැඩ කර ඉහළ මට්ටමේ සේවාව ඉගෙනගන්න කැමතියි. මගේ ස්වයං හැඳින්වීම මෙතැනින් අවසන්. මම උපරිමයෙන් උත්සාහ කරනවා; කරුණාකර මට සහයෝගය ලබාදෙන්න."
   },
   {
@@ -688,12 +706,26 @@ function speakText(text, rate, callbacks = {}) {
   }
 }
 
-function renderAnswer(answer) {
+function answerText(question) {
+  return question.answer + (question.answerSuffix || '');
+}
+
+function renderAnswer(answer, romajiLines = [], sentenceClass = 'p-answer-sentence') {
   const fragment = document.createDocumentFragment();
+  let romajiIndex = 0;
   answer.split('\n').filter(line => line.trim()).forEach(line => {
     const sentence = document.createElement('div');
-    sentence.className = 'p-answer-sentence';
+    sentence.className = sentenceClass;
     sentence.textContent = line.trim();
+    if (line.trim().startsWith('★')) {
+      const romaji = romajiLines[romajiIndex++];
+      if (romaji) {
+        const romajiElement = document.createElement('div');
+        romajiElement.className = 'answer-romaji';
+        romajiElement.textContent = romaji;
+        sentence.appendChild(romajiElement);
+      }
+    }
     fragment.appendChild(sentence);
   });
   return fragment;
@@ -737,7 +769,7 @@ function renderCard(question) {
       cancelSpeech();
       return;
     }
-    speakText(question.answer, Number(card.dataset.rate), {
+    speakText(answerText(question), Number(card.dataset.rate), {
       button: answerPlayButton,
       onError: setSpeechStatus
     });
@@ -793,7 +825,7 @@ function renderCard(question) {
   answerLabel.textContent = 'こたえ';
   const answer = document.createElement('div');
   answer.className = 'answer-ja';
-  answer.textContent = question.answer;
+  answer.appendChild(renderAnswer(answerText(question), question.romaji, 'answer-ja-sentence'));
   const translation = document.createElement('p');
   translation.className = 'translation';
   translation.textContent = question.translation;
@@ -876,8 +908,8 @@ function toRomaji(text) {
 }
 
 function searchMatch(question, query) {
-  const content = [question.label, question.question, question.answer, question.translation, question.memoryTip || ''].join(' ').toLowerCase();
-  const romaji = toRomaji(question.question + ' ' + question.answer);
+  const content = [question.label, question.question, answerText(question), question.translation, question.memoryTip || ''].join(' ').toLowerCase();
+  const romaji = toRomaji(question.question + ' ' + answerText(question));
   return content.includes(query) || romaji.includes(query);
 }
 
@@ -913,7 +945,7 @@ function showPracticeQuestion() {
   const question = practiceQueue[practiceIndex];
   pLabel.textContent = 'Q' + question.label;
   pQuestion.textContent = question.question;
-  pAnswerText.replaceChildren(renderAnswer(question.answer));
+  pAnswerText.replaceChildren(renderAnswer(answerText(question), question.romaji));
   pAnswerText.classList.remove('show');
   pSpeak.textContent = '🔊 Speak Question';
   pSpeak.classList.remove('listening');
@@ -980,7 +1012,7 @@ pSpeakAnswer.addEventListener('click', () => {
   }
   isSpeaking = false;
   const question = practiceQueue[practiceIndex];
-  speakText(question.answer, practiceSpeed, {
+  speakText(answerText(question), practiceSpeed, {
     onStart: () => {
       isAnswerSpeaking = true;
       pSpeakAnswer.textContent = '⏹ Stop';
