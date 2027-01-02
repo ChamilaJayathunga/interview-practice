@@ -20,6 +20,9 @@
   --text-secondary: #555;
   --answer-bg: #e8f5e9;
   --answer-border: #4caf50;
+  --memory-highlight-bg: #fff4cc;
+  --memory-highlight-border: #e6a700;
+  --memory-highlight-text: #493500;
   --search-bg: white;
   --search-border: #ccc;
   --footer-color: #999;
@@ -36,6 +39,9 @@ body.dark {
   --text-secondary: #aaa;
   --answer-bg: #335544;
   --answer-border: #66bb6a;
+  --memory-highlight-bg: #51451f;
+  --memory-highlight-border: #ffd54f;
+  --memory-highlight-text: #fff4cc;
   --search-bg: #2a2a3e;
   --search-border: #555;
   --footer-color: #666;
@@ -302,6 +308,12 @@ body.dark .theme-toggle button {
   font-weight: 700;
 }
 
+.self-intro-line.is-highlighted {
+  border-left: 4px solid var(--memory-highlight-border);
+  background: var(--memory-highlight-bg);
+  color: var(--memory-highlight-text);
+}
+
 .answer-romaji {
   margin-top: 4px;
   color: var(--text-secondary);
@@ -516,10 +528,10 @@ const questions = [
   {
     label: "0",
     question: "じこしょうかいを おねがいします。",
-    answer: "はじめまして。\nほんじつは めんせつの ために おじかんを いただき、ありがとうございます。\nでは、じこしょうかい させていただきます。\nわたしの なまえは チャミラ ジャヤトゥンガ と もうします。\n\n★ いまは じぶんの みせで スマートフォンや パソコンを しゅうりして います。それから、リモートで アイティーの しごとも して います。\n\n★ まえに、クイーンズ ホテルと スイス ホテルで にかげつずつ はたらきました。フロント、レジ、バーの しごとを しました。\n\nわたしの ちょうしょは せきにんかんが ある ところです。まかせた しごとを さいごまで やりとげます。あと、あたらしい ことを はやく まなべます。\n\n★ アイティーの ちしきを いかして、ホテルの データかんりや せんでんも てつだいたいです。\n\nにほんの たかい レベルの サービスを まなびながら、おきゃくさまに あんしんして いただけるよう、いっしょうけんめい はたらきたいです。\n\n★ ホテル いいだやは まつもとえきから いっぷんです。めいじ さんじゅうななねんからの ホテルです。ここで おきゃくさまへの サービスを まなびたいです。\n\nしょうらいの ゆめは、にほんで ながく はたらいて、スキルの たかい しゅくはく スタッフに なることです。\n\n★ ホテル いいだやで ながく はたらきたいです。\n\nわたしの じこしょうかいは いじょうです。\nいっしょうけんめい がんばりますので、どうぞ よろしく おねがいいたします。",
+    answer: "はじめまして。\nほんじつは めんせつの ために おじかんを いただき、ありがとうございます。\nでは、じこしょうかい させていただきます。\nわたしの なまえは チャミラ ジャヤトゥンガ と もうします。\n\nいまは じぶんの みせで スマートフォンや パソコンを しゅうりして います。それから、リモートで アイティーの しごとも して います。\n\n★ まえに、クイーンズ ホテルと スイス ホテルで にかげつずつ はたらきました。\n\n★ フロント、レジ、バーの しごとを しました。\n\nわたしの ちょうしょは せきにんかんが ある ところです。まかせた しごとを さいごまで やりとげます。あと、あたらしい ことを はやく まなべます。\n\n★ アイティーの ちしきを いかして、ホテルの データかんりや せんでんも てつだいたいです。\n\nにほんの たかい レベルの サービスを まなびながら、おきゃくさまに あんしんして いただけるよう、いっしょうけんめい はたらきたいです。\n\n★ ホテル いいだやは まつもとえきから いっぷんです。めいじ さんじゅうななねんからの ホテルです。ここで おきゃくさまへの サービスを まなびたいです。\n\nしょうらいの ゆめは、にほんで ながく はたらいて、スキルの たかい しゅくはく スタッフに なることです。\n\n★ ホテル いいだやで ながく はたらきたいです。\n\nわたしの じこしょうかいは いじょうです。\nいっしょうけんめい がんばりますので、どうぞ よろしく おねがいいたします。",
     romaji: [
-      null,
-      "Mae ni, Kuīnzu Hoteru to Suisu Hoteru de nikagetsu zutsu hatarakimashita. Furonto, reji, bā no shigoto o shimashita.",
+      "Mae ni, Kuīnzu Hoteru to Suisu Hoteru de nikagetsu zutsu hatarakimashita.",
+      "Furonto, reji, bā no shigoto o shimashita.",
       "Aitī no chishiki o ikashite, hoteru no dēta kanri ya senden mo tetsudaitai desu.",
       "Hoteru Iidaya wa Matsumoto-eki kara ippun desu.\nMeiji sanjūnana-nen kara no hoteru desu.\nKoko de okyakusama e no sābisu o manabitai desu.",
       "Hoteru Iidaya de nagaku hatarakitai desu."
@@ -781,6 +793,9 @@ function renderAnswer(answer, romajiLines = [], sentenceClass = 'p-answer-senten
     sentence.className = sentenceClass;
     sentence.textContent = line.trim();
     if (line.trim().startsWith('★')) {
+      if (sentenceClass.includes('self-intro-line')) {
+        sentence.classList.add('is-highlighted');
+      }
       const romaji = romajiLines[romajiIndex++];
       if (romaji) {
         const romajiElement = document.createElement('div');
