@@ -294,11 +294,20 @@ body.dark .theme-toggle button {
   margin-bottom: 8px;
 }
 
+.self-intro-line {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--answer-border);
+  border-radius: 6px;
+  font-weight: 700;
+}
+
 .answer-romaji {
   margin-top: 4px;
   color: var(--text-secondary);
   font-size: 0.9em;
   white-space: pre-line;
+  font-weight: 400;
 }
 
 .translation {
@@ -509,7 +518,7 @@ const questions = [
     question: "じこしょうかいを おねがいします。",
     answer: "はじめまして。\nほんじつは めんせつの ために おじかんを いただき、ありがとうございます。\nでは、じこしょうかい させていただきます。\nわたしの なまえは チャミラ ジャヤトゥンガ と もうします。\n\n★ いまは じぶんの みせで スマートフォンや パソコンを しゅうりして います。それから、リモートで アイティーの しごとも して います。\n\n★ まえに、クイーンズ ホテルと スイス ホテルで にかげつずつ はたらきました。フロント、レジ、バーの しごとを しました。\n\nわたしの ちょうしょは せきにんかんが ある ところです。まかせた しごとを さいごまで やりとげます。あと、あたらしい ことを はやく まなべます。\n\n★ アイティーの ちしきを いかして、ホテルの データかんりや せんでんも てつだいたいです。\n\nにほんの たかい レベルの サービスを まなびながら、おきゃくさまに あんしんして いただけるよう、いっしょうけんめい はたらきたいです。\n\n★ ホテル いいだやは まつもとえきから いっぷんです。めいじ さんじゅうななねんからの ホテルです。ここで おきゃくさまへの サービスを まなびたいです。\n\nしょうらいの ゆめは、にほんで ながく はたらいて、スキルの たかい しゅくはく スタッフに なることです。\n\n★ ホテル いいだやで ながく はたらきたいです。\n\nわたしの じこしょうかいは いじょうです。\nいっしょうけんめい がんばりますので、どうぞ よろしく おねがいいたします。",
     romaji: [
-      "Ima wa jibun no mise de sumātofon ya pasokon o shūri shite imasu. Sorekara, rimōto de aitī no shigoto mo shite imasu.",
+      null,
       "Mae ni, Kuīnzu Hoteru to Suisu Hoteru de nikagetsu zutsu hatarakimashita. Furonto, reji, bā no shigoto o shimashita.",
       "Aitī no chishiki o ikashite, hoteru no dēta kanri ya senden mo tetsudaitai desu.",
       "Hoteru Iidaya wa Matsumoto-eki kara ippun desu.\nMeiji sanjūnana-nen kara no hoteru desu.\nKoko de okyakusama e no sābisu o manabitai desu.",
@@ -879,7 +888,10 @@ function renderCard(question) {
   answerLabel.textContent = 'こたえ';
   const answer = document.createElement('div');
   answer.className = 'answer-ja';
-  answer.appendChild(renderAnswer(answerText(question), question.romaji, 'answer-ja-sentence'));
+  const answerSentenceClass = question.label === '0'
+    ? 'answer-ja-sentence self-intro-line'
+    : 'answer-ja-sentence';
+  answer.appendChild(renderAnswer(answerText(question), question.romaji, answerSentenceClass));
   const translation = document.createElement('p');
   translation.className = 'translation';
   translation.textContent = question.translation;
